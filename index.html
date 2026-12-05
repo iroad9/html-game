@@ -96,9 +96,9 @@
     border:2px solid rgba(255,107,53,.18);
   }
   #joyHome::after{
-    content:'拖动手柄移动';position:absolute;inset:0;
+    content:'拖动移动\A 上滑跳跃';position:absolute;inset:0;
     display:flex;align-items:center;justify-content:center;
-    font-size:10px;line-height:1.3;text-align:center;
+    font-size:10px;line-height:1.45;text-align:center;white-space:pre;
     color:rgba(255,200,160,.35);letter-spacing:1px;
   }
   #joy{
@@ -120,18 +120,20 @@
   }
   .tbtn.on{ transform:scale(.9); filter:brightness(1.45); }
   .tbtn.punch{
-    width:96px;height:96px;right:18px;bottom:22px;font-size:20px;letter-spacing:2px;
-    background:radial-gradient(circle at 35% 30%, #ff9a63, #ff5a1f);
-    box-shadow:0 6px 18px rgba(255,90,31,.45);
+    width:92px;height:92px;right:20px;bottom:24px;font-size:19px;letter-spacing:3px;
+    background:radial-gradient(circle at 35% 30%, rgba(255,150,100,.22), rgba(255,90,31,.13) 70%);
+    border:2px solid rgba(255,150,105,.5);
+    color:rgba(255,226,208,.92);
+    text-shadow:0 0 10px rgba(255,120,60,.9), 0 1px 3px rgba(0,0,0,.7);
+    backdrop-filter:blur(1.5px);
   }
-  .tbtn.jump{
-    width:76px;height:76px;right:28px;bottom:130px;font-size:17px;letter-spacing:2px;
-    background:radial-gradient(circle at 35% 30%, #a9e2ff, #4fb8e8);
-    color:#062430;box-shadow:0 6px 16px rgba(60,160,210,.4);
+  .tbtn.punch.on{
+    transform:scale(.92);
+    background:radial-gradient(circle at 35% 30%, rgba(255,170,120,.42), rgba(255,90,31,.26) 70%);
+    border-color:rgba(255,190,150,.85);
   }
   @media (max-width: 460px){
     .tbtn.punch{ width:84px;height:84px;font-size:18px; }
-    .tbtn.jump{ width:68px;height:68px;right:24px;bottom:116px;font-size:15px; }
     #joy,#joyHome{ width:104px;height:104px; }
     #joyKnob{ width:46px;height:46px;left:29px;top:29px; }
   }
@@ -166,8 +168,8 @@
   .hint{font-size:14px;opacity:.7;}
   #over{display:none;}
   .muted-tip{
-    position:absolute;bottom:8px;left:14px;
-    font-size:11px;opacity:.3;z-index:6;pointer-events:none;letter-spacing:2px;
+    position:absolute;bottom:7px;left:50%;transform:translateX(-50%);
+    font-size:11px;opacity:.3;z-index:6;pointer-events:none;letter-spacing:2px;white-space:nowrap;
   }
   @media (pointer: coarse){
     .muted-tip{ display:none; }
@@ -205,7 +207,7 @@
     <h1>干尸大战</h1>
     <p>赛博墓穴深处的木乃伊 BOSS<br>侧身逼近，用拳头把它拆成零件</p>
     <button id="startBtn">开始战斗</button>
-    <div class="hint">A / D 移动 · 空格 / J 出拳 · W / ↑ 跳跃<br>空中按出拳 = 飞腿，伤害翻倍<br>跳过 BOSS 的爪击可以躲伤害<br>手机：左侧拖动移动 · 右侧点按出拳 · 「跳」「拳」按钮</div>
+    <div class="hint">A / D 移动 · 空格 / J 出拳 · W / ↑ 跳跃<br>空中按出拳 = 飞腿，伤害翻倍<br>跳过 BOSS 的爪击可以躲伤害<br>手机：左侧拖动移动、上滑跳跃 · 右侧点按出拳</div>
   </div>
 
   <div class="overlay" id="over">
@@ -274,8 +276,8 @@ let punching = false, punchTimer = 0, punchCd = 0;
 let kicking = false;          // 当前这次攻击是不是飞腿
 const PUNCH_RANGE = 84, PUNCH_TIME = 12, PUNCH_CD = 19;
 const Z_REACH = 140;       // BOSS 挥爪的横向距离
-const JUMP_V = 21.0;       // 起跳初速度（能跳到 BOSS 那么高）
-const GRAVITY = 0.98;
+const JUMP_V = 31.0;       // 起跳初速度（能越过 BOSS 头顶）
+const GRAVITY = 1.16;
 const JUMP_CLEAR = 58;     // 高于这个高度就能躲过爪击
 
 const keys = {};
@@ -668,12 +670,13 @@ function updatePlayer() {
 
   const moving = Math.abs(mx) > .15;
   if (moving) {
-    PLAYER.vx = Math.sign(mx) * 3.6;
+    PLAYER.vx = Math.sign(mx) * (PLAYER.onGround ? 3.6 : 5.9);   // 空中横移更快，够越过 BOSS
     PLAYER.walkT += .22;
-  } else {
+  } else if (PLAYER.onGround) {
     PLAYER.vx *= .62;
     PLAYER.walkT *= .9;
   }
+  // 空中松手保持惯性，不做减速
   // ---- 跳跃 ----
   if (!PLAYER.onGround) {
     PLAYER.jumpV -= GRAVITY;
@@ -699,9 +702,13 @@ function updatePlayer() {
   const foe = zombies.find(o => !o.dead);
   if (foe) {
     PLAYER.facing = (foe.x >= PLAYER.x) ? 1 : -1;
-    const gap = foe.x - PLAYER.x;
-    if (Math.abs(gap) < 140) {
-      PLAYER.x = foe.x - Math.sign(gap || 1) * 140;
+    // 跳高到脚底高于 BOSS 头顶时，允许从它头上越过去
+    const overBoss = PLAYER.jumpY > Z_H - 16;
+    if (!overBoss) {
+      const gap = foe.x - PLAYER.x;
+      if (Math.abs(gap) < 140) {
+        PLAYER.x = foe.x - Math.sign(gap || 1) * 140;
+      }
     }
   }
   PLAYER.breathT++;
@@ -1576,6 +1583,7 @@ function startJoy(e) {
   touch.move.id = e.pointerId;
   touch.move.dx = 0;
   touch.move.dy = 0;
+  touch.move.jumped = false;
   placeJoy(e.clientX, e.clientY);
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
 }
@@ -1589,6 +1597,13 @@ function moveJoy(e) {
   touch.move.dx = dx / JOY_R;
   touch.move.dy = dy / JOY_R;
   joyKnob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+
+  // 上滑就跳（跳已并入方向操作）
+  if (touch.move.dy < -0.6 && !touch.move.jumped && PLAYER.onGround) {
+    touch.move.jumped = true;
+    jump();
+  }
+  if (touch.move.dy > -0.3) touch.move.jumped = false;
 }
 
 // 动作按钮
@@ -1611,7 +1626,6 @@ function makeBtn(label, cls, onDown) {
   return b;
 }
 const punchBtn = makeBtn('拳', 'punch', () => punch());
-const jumpBtn = makeBtn('跳', 'jump', () => jump());
 
 // 画布上的触摸：左边拖摇杆，右边点一下出拳
 cv.addEventListener('pointerdown', e => {
